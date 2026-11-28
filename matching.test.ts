@@ -7,15 +7,22 @@ const cinemeta:Record<string,any[]>={
  "city on fire":[{id:"tt0093435",name:"City on Fire",releaseInfo:"2025"},{id:"tt14764514",name:"City on Fire"},{id:"tt0078976",name:"City on Fire",releaseInfo:"1979"}],
  "crash landing on you":[{id:"tt10850932",name:"Crash Landing on You",releaseInfo:"2019"}],
  "brand new show":[{id:"tt99999901",name:"Brand New Show"}],
+ // A remake shares its original's name: Cinemeta lists only the Dutch The Perfect Lie, and a British Liar.
+ "the perfect lie":[{id:"tt37439410",name:"The Perfect Lie",releaseInfo:"2026"}],
+ "liar":[{id:"tt6021284",name:"Liar",releaseInfo:"2017"}],
 };
+const cinemetaCountry:Record<string,string>={tt37439410:"Netherlands",tt6021284:"United Kingdom",tt10850932:"South Korea"};
 const tmdb:Record<string,any>={
  "pulse":{results:[{id:1001,title:"Pulse",release_date:"2001-02-03"}],ext:{1001:"tt0286751"}},
  "city on fire":{results:[{id:1002,title:"City on Fire",release_date:"1987-02-13"}],ext:{1002:"tt0093435"}},
  "brand new show":{results:[],ext:{}},
+ "the perfect lie":{results:[{id:2001,name:"The Perfect Lie",first_air_date:"2026-03-01",origin_country:["NL"],original_language:"nl"},{id:2002,name:"The Perfect Lie",first_air_date:"2026-05-01",origin_country:["KR"],original_language:"ko"}],ext:{2002:"tt55555555",2001:"tt37439410"}},
+ "liar":{results:[{id:2003,name:"Liar",first_air_date:"2017-09-25",origin_country:["GB"],original_language:"en"}],ext:{2003:"tt6021284"}},
 };
 let tmdbCalls=0;
 globalThis.fetch=(async(input:string|URL)=>{
  const u=new URL(String(input));
+ if(u.hostname==="v3-cinemeta.strem.io"&&u.pathname.startsWith("/meta/")){const id=u.pathname.split("/").pop()!.replace(/\.json$/,"");return Response.json({meta:{id,country:cinemetaCountry[id]}});}
  if(u.hostname==="v3-cinemeta.strem.io"){const q=decodeURIComponent(u.pathname.split("search=")[1].replace(/\.json$/,""));return Response.json({metas:cinemeta[q]||[]});}
  if(u.hostname==="api.themoviedb.org"){tmdbCalls++;const ext=u.pathname.match(/\/(\d+)\/external_ids/);if(ext){for(const t of Object.values(tmdb))if(t.ext[ext[1]])return Response.json({imdb_id:t.ext[ext[1]]});return Response.json({});}return Response.json({results:(tmdb[(u.searchParams.get("query")||"").toLowerCase()]||{results:[]}).results});}
  return new Response("not found",{status:404});
@@ -74,5 +81,15 @@ await test("a title with no match anywhere is remembered as a miss, not looked u
  const before=cinemetaCalls;
  const again=await fe(title,"series","test-key");
  assert(none===null&&again===null&&cinemetaCalls===before,"a real miss should not be looked up again");
+});
+await test("a remake is matched to the show from its own country, never a same-name show from elsewhere",async()=>{
+ const korean=await fe({slug:"796274-liar",title:"The Perfect Lie",year:2026,country:"3"},"series","test-key");
+ assert(korean?.id==="tt55555555","the Korean The Perfect Lie should come from TMDB, not Cinemeta's Dutch one: "+JSON.stringify(korean));
+ const plain=await fe({slug:"900-the-perfect-lie",title:"The Perfect Lie",year:2026},"series","test-key");
+ assert(plain?.id==="tt37439410","with no country on the title the old behavior is unchanged: "+JSON.stringify(plain));
+ const britishOnly=await fe({slug:"901-liar",title:"Liar",year:2026,country:"3"},"series","test-key");
+ assert(britishOnly===null,"no Korean Liar exists: no match at all rather than the British original: "+JSON.stringify(britishOnly));
+ const right=await fe({slug:"3-crash-landing-on-you-kr",title:"Crash Landing on You",year:2019,country:"3"},"series","test-key");
+ assert(right?.id==="tt10850932","a title from the right country keeps its Cinemeta match: "+JSON.stringify(right));
 });
 console.log(JSON.stringify({passed}));

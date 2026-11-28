@@ -445,7 +445,22 @@ export async function ue(t, e) {
       }));
 }
 
-export async function me(t, e, n, k) {
+// MyDramaList's country codes (as Kuryana gives them) as ISO codes, and how TMDB and Cinemeta name each country. A remake shares its
+// original's name ("Liar" in Britain, "The Perfect Lie" from Korea), so the country decides which show is meant.
+const COUNTRY_ISO = { "1": "JP", "2": "CN", "3": "KR", "5": "TW", "6": "TH" };
+const COUNTRY_NAMES = { KR: ["south korea", "korea"], JP: ["japan"], CN: ["china", "hong kong"], TW: ["taiwan"], TH: ["thailand"] };
+const COUNTRY_LANGUAGES = { KR: ["ko"], JP: ["ja"], CN: ["zh", "cn"], TW: ["zh", "cn"], TH: ["th"] };
+// Cinemeta's own country for a title. False only when it clearly names other countries; with no information the pick stands.
+async function cinemetaCountryAgrees(type, id, iso) {
+  try {
+    const r = await fetch(`${Rt}/meta/${type === "movie" ? "movie" : "series"}/${id}.json`);
+    if (!r.ok) return true;
+    const country = String((await r.json().catch(() => ({})))?.meta?.country || "").toLowerCase();
+    return !country || COUNTRY_NAMES[iso].some((name) => country.includes(name));
+  } catch { return true; }
+}
+
+export async function me(t, e, n, k, iso) {
   const K = k || it;
   if (!K) return [];
   const s = t === "movie" ? "movie" : "tv",
@@ -453,6 +468,8 @@ export async function me(t, e, n, k) {
     r = await fetch(`https://api.themoviedb.org/3/search/${s}?${a}`);
   if (!r.ok) throw Error("TMDB " + r.status);
   const d = ((await r.json().catch(() => ({}))).results || [])
+      // With a known country, only titles from that country count (a show or film of the same name from elsewhere is a different work).
+      .filter((o) => !iso || (Array.isArray(o.origin_country) && o.origin_country.includes(iso)) || COUNTRY_LANGUAGES[iso].includes(o.original_language))
       .slice(0, 5)
       .map((o) => ({
         tmdbId: o.id,
@@ -509,11 +526,14 @@ async function lookupMatch(t, e, k, X1, n) {
     Q = M ? M[1].trim() : t.title,
     Y = M ? null : t.year,
     F = (c) => (M && t.year ? c.filter((z) => !z.year || z.year <= t.year) : c),
-    c = Et(F(await ue(e, Q).catch(() => { failed = true; return []; })), Q, Y),
+    iso = COUNTRY_ISO[String(t.country || "")] || null,
+    cinemetaPick = Et(F(await ue(e, Q).catch(() => { failed = true; return []; })), Q, Y),
+    // A same-name show from another country (the British Liar, a Dutch The Perfect Lie) is not the one on the list.
+    c = cinemetaPick && iso && !(await cinemetaCountryAgrees(e, cinemetaPick.id, iso)) ? null : cinemetaPick,
     // Cinemeta sometimes lists a later release year (or none). When its pick does not
     // agree with the MyDramaList year, ask TMDB, which uses original release years.
     agrees = (m) => !Y || (m && m.year && Math.abs(m.year - Y) <= 1),
-    s = c && agrees(c) ? c : (await me(e, Q, Y, k).catch(() => { failed = true; return []; }))[0] || c;
+    s = c && agrees(c) ? c : (await me(e, Q, Y, k, iso).catch(() => { failed = true; return []; }))[0] || c;
   if (!s || (X1 && (lt(s.name) !== lt(Q) || (t.year && s.year && Math.abs(s.year - t.year) > 1 && !M)))) {
     return { state: failed && !s ? "failed" : "miss", value: null };
   }
@@ -522,7 +542,7 @@ async function lookupMatch(t, e, k, X1, n) {
 
 export async function fe(t, e, k, X1) {
   // Cache keys carry a version so matches saved before a matching change are not reused.
-  const n = `${X1 ? "x" : ""}${e}:${t.slug}`, key = "m3:" + n;
+  const n = `${X1 ? "x" : ""}${e}:${t.slug}`, key = "m4:" + n;
   const store = await matchEntries(), saved = store.get(key);
   if (saved && saved.expires > Date.now()) return saved.value;
   const waiting = O.get("nm2:" + n);
